@@ -1,38 +1,37 @@
 # final_project_API
 
-## Data files
+## 데이터 파일
 
-### API data
+### API 수집 자료
 
-| File | Meaning |
+| 파일 | 설명 |
 |---|---|
-| `data/raw/API_YYYYMMDD.csv` | Raw long-term-care institution API response for the collection date, with collection time and page number. |
-| `data/processed/API_clean.csv` | Cleaned API records. Adds Seoul district names, service-type classification, and an analysis inclusion flag. |
-| `data/raw/케어인사이트_API_정리_검증용_수정본.csv` | Earlier cleaned API CSV retained as a column-order and format reference; it is not the KOSIS source. |
+| `data/raw/API_YYYYMMDD.csv` | 해당 날짜에 수집한 장기요양기관 API 원본 응답입니다. 수집 시각과 페이지 번호를 포함합니다. |
+| `data/processed/API_clean.csv` | API 자료를 정리한 파일입니다. 자치구명, 서비스 유형 분류, 분석 대상 여부를 추가합니다. |
+| `data/raw/케어인사이트_API_정리_검증용_수정본.csv` | 열 순서와 형식을 비교하기 위한 기존 정리 API CSV입니다. KOSIS 원본 자료는 아닙니다. |
 
-`collect_api.py` writes new API files using the `API_` prefix. The checked-in
-collection is `data/raw/API_20261130.csv`.
+`collect_api.py`는 `API_` 접두사를 붙여 새 API 파일을 저장합니다.
+현재 저장된 수집 원본은 `data/raw/API_20261130.csv`입니다.
 
-### KOSIS demand and supply sources
+### KOSIS 수요·공급 원본 자료
 
-| File | Meaning |
+| 파일 | 설명 |
 |---|---|
-| `data/raw/수요_시·군·구별_등급별_자격별_판정_현황(65세_이상)[명]_2025.csv` | KOSIS table `DT_35006_N009`, 2025 long-term-care eligibility determinations for people aged 65 or older. Eligible recipients are calculated as total determinations minus the `등급외` count. |
-| `data/raw/공급_장기요양기관_2025_급여종류별.csv` | KOSIS table `DT_35006_N021`, 2025 long-term-care institution counts by district and benefit type. Visiting-care and visiting-nursing counts combine the `재가노인복지시설` and `재가장기요양기관` categories. |
+| `data/raw/수요_시·군·구별_등급별_자격별_판정_현황(65세_이상)[명]_2025.csv` | KOSIS 통계표 `DT_35006_N009`입니다. 2025년 65세 이상 장기요양 판정 현황을 담고 있습니다. 인정자 수는 판정 전체에서 `등급외` 수를 뺀 값으로 계산합니다. |
+| `data/raw/공급_장기요양기관_2025_급여종류별.csv` | KOSIS 통계표 `DT_35006_N021`입니다. 2025년 자치구·급여 종류별 장기요양기관 수를 담고 있습니다. 방문요양과 방문간호 기관 수는 `재가노인복지시설`과 `재가장기요양기관` 수를 각각 합산합니다. |
 
-The KOSIS source CSVs use EUC-KR encoding. Their 2025 Seoul totals match the
-validation workbook: 163,110 eligible recipients, 2,667 visiting-care
-institutions, and 147 visiting-nursing institutions.
+KOSIS 원본 CSV는 EUC-KR 인코딩을 사용합니다. 2025년 서울시 합계는 건수검증표와
+일치합니다. 인정자 163,110명, 방문요양 기관 2,667개, 방문간호 기관 147개입니다.
 
-### Reference and validation files
+### 참고 및 검증 자료
 
-| File | Meaning |
+| 파일 | 설명 |
 |---|---|
-| `data/raw/2025년 서울시 장기요양 수요·공급 통합 분석.xlsx` | Existing 2025 Seoul 25-district demand/supply summary and calculated indicators based on the KOSIS data. |
-| `data/raw/L팀_케어인사이트_1127_건수검증표.xlsx` | Team validation workbook containing row-count checks, district-level KOSIS values, and API comparisons. |
-| `data/raw/국민건강보험공단_장기요양기관 시설별 현황_20260610.xlsx` | Facility-level reference data including institution details, capacity, and staffing. |
+| `data/raw/2025년 서울시 장기요양 수요·공급 통합 분석.xlsx` | KOSIS 자료를 바탕으로 만든 2025년 서울시 25개 자치구 수요·공급 요약 및 지표 계산 자료입니다. |
+| `data/raw/L팀_케어인사이트_1127_건수검증표.xlsx` | 행 건수, 자치구별 KOSIS 수치, API 비교 결과를 담은 팀 검증표입니다. |
+| `data/raw/국민건강보험공단_장기요양기관 시설별 현황_20260610.xlsx` | 장기요양기관별 정보, 정원, 인력 현황을 포함한 참고 자료입니다. |
 
-The API collection is from 2026, while the KOSIS demand/supply data above are
-from 2025. Keep their reference dates distinct when comparing counts.
+API 수집 자료는 2026년 기준이고, 위 KOSIS 수요·공급 자료는 2025년 기준입니다.
+건수를 비교할 때 기준 연도가 다르다는 점에 유의하세요.
 
-Private working documents under `data/private/` are excluded from Git.
+`data/private/` 폴더의 개인 작업 문서는 Git에 포함되지 않도록 제외되어 있습니다.
