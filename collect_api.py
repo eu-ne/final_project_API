@@ -2,8 +2,8 @@
 국민건강보험공단 장기요양기관 검색 API 수집 스크립트 (케어인사이트 L팀)
 
 실행:  python collect_api.py
-결과:  data/raw/api_YYYYMMDD.csv        (API 응답 그대로 + 수집정보)
-       data/processed/api_clean.csv     (자치구 변환, 서비스 분류 추가)
+결과:  data/raw/API_YYYYMMDD.csv        (API 응답 그대로 + 수집정보)
+       data/processed/API_clean.csv     (자치구 변환, 서비스 분류 추가)
        화면에 검증 결과 출력 (11/19 수집본 수치와 비교)
 
 인증키가 없거나 호출이 실패하면 data/sample/api_sample.csv 를 대신 사용합니다.
@@ -253,7 +253,7 @@ def main():
         try:
             raw = collect_all(key)
             today = datetime.now(KST).strftime("%Y%m%d")
-            raw_path = RAW_DIR / f"api_{today}.csv"
+            raw_path = RAW_DIR / f"API_{today}.csv"
             raw.to_csv(raw_path, **CSV_OPTIONS)
             print(f"원본 저장: {raw_path}")
         except ApiError as e:
@@ -264,7 +264,7 @@ def main():
     validate(df)
     check_format(df)
 
-    out = PROCESSED_DIR / "api_clean.csv"
+    out = PROCESSED_DIR / "API_clean.csv"
     df.to_csv(out, **CSV_OPTIONS)
     print(f"\n정리본 저장: {out}")
 
