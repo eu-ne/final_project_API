@@ -29,7 +29,7 @@ OPERATION = "getLtcInsttSeachList02"   # 확인 필요
 API_URL = f"{BASE_URL}/{OPERATION}"
 
 SIDO_CD = "11"          # 서울
-NUM_OF_ROWS = 1000      # 한 페이지 건수
+NUM_OF_ROWS = 100       # 한 페이지 건수 (11/19 수집본과 동일: 61페이지)
 MAX_RETRY = 3           # 페이지별 재시도 횟수
 TIMEOUT = 20            # 초
 
@@ -62,6 +62,16 @@ SERVICE_MAP = {
     "B01": "방문요양", "C01": "방문요양",
     "B05": "방문간호", "C05": "방문간호",
 }
+
+# 기존 정리 CSV(11/19)와 같은 열 순서
+RAW_COLUMNS = API_FIELDS + ["수집일시_KST", "API_페이지"]
+CLEAN_COLUMNS = RAW_COLUMNS + ["자치구_변환", "서비스유형_분류", "결합대상"]
+
+# 기존 CSV 저장 형식: UTF-8(BOM 없음), 줄바꿈 CRLF
+CSV_OPTIONS = {"index": False, "encoding": "utf-8", "lineterminator": "\r\n"}
+
+# 비교할 기존 정리 CSV (있으면 열 구성 대조)
+REFERENCE_PATH = RAW_DIR / "케어인사이트_API_정리_검증용_수정본.csv"
 
 # 11/19 수집본 기준값 (비교용)
 BASELINE_1119 = {
@@ -145,7 +155,7 @@ def collect_all(key: str) -> pd.DataFrame:
             break
         for it in items:
             it["수집일시_KST"] = collected_at
-            it["API_페이지"] = page
+            it["API_페이지"] = str(page)
         rows.extend(items)
         print(f"  {page}페이지: {len(items)}건 (누적 {len(rows)})")
         if len(rows) >= total:
@@ -155,7 +165,7 @@ def collect_all(key: str) -> pd.DataFrame:
 
     if total and len(rows) != total:
         print(f"[주의] 받은 건수 {len(rows)} ≠ totalCount {total}")
-    return pd.DataFrame(rows, dtype=str)
+    return pd.DataFrame(rows, columns=RAW_COLUMNS, dtype=str)
 
 
 # ------------------------------------------------------------------
@@ -172,7 +182,29 @@ def clean(df: pd.DataFrame) -> pd.DataFrame:
     df["자치구_변환"] = df["siGunGuCd"].map(GU_MAP)
     df["서비스유형_분류"] = df["adminPttnCd"].map(SERVICE_MAP).fillna("기타")
     df["결합대상"] = df["서비스유형_분류"].ne("기타").map({True: "Y", False: "N"})
-    return df
+    return df[CLEAN_COLUMNS]
+
+
+def check_format(df: pd.DataFrame) -> None:
+    """기존 정리 CSV와 열 이름·순서·값 형식이 같은지 확인"""
+    print("\n=== 서식 점검 ===")
+    if REFERENCE_PATH.exists():
+        ref = pd.read_csv(REFERENCE_PATH, dtype=str, keep_default_na=False, nrows=5)
+        same = list(ref.columns) == list(df.columns)
+        print(f"열 이름·순서 기존과 동일: {same}")
+        if not same:
+            print(f"  기존: {list(ref.columns)}\n  이번: {list(df.columns)}")
+    else:
+        print(f"(기존 CSV 없음: {REFERENCE_PATH} → 열 순서는 코드 기준으로만 점검)")
+    checks = {
+        "날짜 8자리(YYYYMMDD)": df["longTermPeribRgtDt"].str.fullmatch(r"\d{8}").all()
+                               and df["stpRptDt"].str.fullmatch(r"\d{8}").all(),
+        "시도코드 모두 11": (df["siDoCd"] == "11").all(),
+        "기관기호 11자리": df["longTermAdminSym"].str.fullmatch(r"\d{11}").all(),
+        "'+'로 시작하는 기관명 없음": not df["adminNm"].str.startswith("+").any(),
+    }
+    for k, v in checks.items():
+        print(f"{k}: {bool(v)}")
 
 
 def validate(df: pd.DataFrame) -> dict:
@@ -222,7 +254,7 @@ def main():
             raw = collect_all(key)
             today = datetime.now(KST).strftime("%Y%m%d")
             raw_path = RAW_DIR / f"api_{today}.csv"
-            raw.to_csv(raw_path, index=False, encoding="utf-8-sig")
+            raw.to_csv(raw_path, **CSV_OPTIONS)
             print(f"원본 저장: {raw_path}")
         except ApiError as e:
             print(f"[안내] API 호출 실패 → 샘플 데이터로 진행합니다. ({e})")
@@ -230,9 +262,10 @@ def main():
 
     df = clean(raw)
     validate(df)
+    check_format(df)
 
     out = PROCESSED_DIR / "api_clean.csv"
-    df.to_csv(out, index=False, encoding="utf-8-sig")
+    df.to_csv(out, **CSV_OPTIONS)
     print(f"\n정리본 저장: {out}")
 
 
