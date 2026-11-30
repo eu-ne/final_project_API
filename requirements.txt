@@ -1,0 +1,7 @@
+pandas
+openpyxl
+requests
+fastapi
+uvicorn
+httpx
+pytest
