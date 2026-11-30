@@ -2,7 +2,7 @@
 국민건강보험공단 장기요양기관 검색 API 수집 스크립트 (케어인사이트 L팀)
 
 실행:  python collect_api.py
-결과:  data/raw/API_YYYYMMDD.csv        (API 응답 그대로 + 수집정보)
+결과:  data/raw/api/API_YYYYMMDD.csv    (API 응답 그대로 + 수집정보)
        data/processed/API_clean.csv     (자치구 변환, 서비스 분류 추가)
        화면에 검증 결과 출력 (11/19 수집본 수치와 비교)
 
@@ -34,9 +34,10 @@ MAX_RETRY = 3           # 페이지별 재시도 횟수
 TIMEOUT = 20            # 초
 
 DATA_DIR = Path("data")
-RAW_DIR = DATA_DIR / "raw"
+RAW_DIR = DATA_DIR / "raw" / "api"
 PROCESSED_DIR = DATA_DIR / "processed"
 SAMPLE_PATH = DATA_DIR / "sample" / "api_sample.csv"
+REFERENCE_PATH = DATA_DIR / "reference" / "케어인사이트_API_정리_검증용_수정본.csv"
 
 KST = timezone(timedelta(hours=9))
 
@@ -71,8 +72,6 @@ CLEAN_COLUMNS = RAW_COLUMNS + ["자치구_변환", "서비스유형_분류", "�
 CSV_OPTIONS = {"index": False, "encoding": "utf-8", "lineterminator": "\r\n"}
 
 # 비교할 기존 정리 CSV (있으면 열 구성 대조)
-REFERENCE_PATH = RAW_DIR / "케어인사이트_API_정리_검증용_수정본.csv"
-
 # 11/19 수집본 기준값 (비교용)
 BASELINE_1119 = {
     "전체 행": 6090, "고유 기관기호": 3881, "조합 중복": 0,
@@ -241,6 +240,24 @@ def load_sample() -> pd.DataFrame:
     return pd.read_csv(SAMPLE_PATH, dtype=str, keep_default_na=False)
 
 
+def save_raw_snapshot(raw: pd.DataFrame, collected_date: str) -> Path:
+    """기존 수집본을 덮어쓰지 않고 날짜별 원본을 저장"""
+    suffix = 1
+    while True:
+        stem = f"API_{collected_date}" if suffix == 1 else f"API_{collected_date}_{suffix}"
+        path = RAW_DIR / f"{stem}.csv"
+        try:
+            with path.open("x", encoding=CSV_OPTIONS["encoding"], newline="") as output:
+                raw.to_csv(
+                    output,
+                    index=CSV_OPTIONS["index"],
+                    lineterminator=CSV_OPTIONS["lineterminator"],
+                )
+            return path
+        except FileExistsError:
+            suffix += 1
+
+
 def main():
     RAW_DIR.mkdir(parents=True, exist_ok=True)
     PROCESSED_DIR.mkdir(parents=True, exist_ok=True)
@@ -253,8 +270,7 @@ def main():
         try:
             raw = collect_all(key)
             today = datetime.now(KST).strftime("%Y%m%d")
-            raw_path = RAW_DIR / f"API_{today}.csv"
-            raw.to_csv(raw_path, **CSV_OPTIONS)
+            raw_path = save_raw_snapshot(raw, today)
             print(f"원본 저장: {raw_path}")
         except ApiError as e:
             print(f"[안내] API 호출 실패 → 샘플 데이터로 진행합니다. ({e})")
