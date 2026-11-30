@@ -1,0 +1,240 @@
+"""
+국민건강보험공단 장기요양기관 검색 API 수집 스크립트 (케어인사이트 L팀)
+
+실행:  python collect_api.py
+결과:  data/raw/api_YYYYMMDD.csv        (API 응답 그대로 + 수집정보)
+       data/processed/api_clean.csv     (자치구 변환, 서비스 분류 추가)
+       화면에 검증 결과 출력 (11/19 수집본 수치와 비교)
+
+인증키가 없거나 호출이 실패하면 data/sample/api_sample.csv 를 대신 사용합니다.
+"""
+
+import os
+import sys
+import time
+import xml.etree.ElementTree as ET
+from datetime import datetime, timezone, timedelta
+from pathlib import Path
+
+import pandas as pd
+import requests
+
+# ------------------------------------------------------------------
+# 1. 설정
+# ------------------------------------------------------------------
+# !! 공공데이터포털 '활용명세'에 적힌 오퍼레이션 주소와 같은지 꼭 확인하세요.
+#    (11/19 수집 때 쓴 주소가 있으면 그 주소로 바꾸면 됩니다.)
+BASE_URL = "https://apis.data.go.kr/B550928/searchLtcInsttService02"
+OPERATION = "getLtcInsttSeachList02"   # 확인 필요
+API_URL = f"{BASE_URL}/{OPERATION}"
+
+SIDO_CD = "11"          # 서울
+NUM_OF_ROWS = 1000      # 한 페이지 건수
+MAX_RETRY = 3           # 페이지별 재시도 횟수
+TIMEOUT = 20            # 초
+
+DATA_DIR = Path("data")
+RAW_DIR = DATA_DIR / "raw"
+PROCESSED_DIR = DATA_DIR / "processed"
+SAMPLE_PATH = DATA_DIR / "sample" / "api_sample.csv"
+
+KST = timezone(timedelta(hours=9))
+
+# API 원본 필드 (11/19 수집본과 같은 순서)
+API_FIELDS = [
+    "longTermAdminSym", "adminNm", "siDoCd", "siGunGuCd",
+    "adminPttnCd", "longTermPeribRgtDt", "stpRptDt",
+]
+
+# 시군구코드 → 자치구 (검증표 04_코드대응표)
+GU_MAP = {
+    "110": "종로구", "140": "중구", "170": "용산구", "200": "성동구",
+    "215": "광진구", "230": "동대문구", "260": "중랑구", "290": "성북구",
+    "305": "강북구", "320": "도봉구", "350": "노원구", "380": "은평구",
+    "410": "서대문구", "440": "마포구", "470": "양천구", "500": "강서구",
+    "530": "구로구", "545": "금천구", "560": "영등포구", "590": "동작구",
+    "620": "관악구", "650": "서초구", "680": "강남구", "710": "송파구",
+    "740": "강동구",
+}
+
+# 기관유형코드 → 분석 서비스 (검증표 05_기관유형코드)
+SERVICE_MAP = {
+    "B01": "방문요양", "C01": "방문요양",
+    "B05": "방문간호", "C05": "방문간호",
+}
+
+# 11/19 수집본 기준값 (비교용)
+BASELINE_1119 = {
+    "전체 행": 6090, "고유 기관기호": 3881, "조합 중복": 0,
+    "매핑 실패": 0, "방문요양": 2687, "방문간호": 149,
+}
+
+
+class ApiError(Exception):
+    """API 응답이 정상이 아닐 때"""
+
+
+# ------------------------------------------------------------------
+# 2. API 호출
+# ------------------------------------------------------------------
+def get_service_key() -> str | None:
+    """Codespaces secrets 또는 .env 에서 인증키를 읽음"""
+    key = os.getenv("SERVICE_KEY")
+    if not key and Path(".env").exists():
+        for line in Path(".env").read_text(encoding="utf-8").splitlines():
+            if line.startswith("SERVICE_KEY="):
+                key = line.split("=", 1)[1].strip().strip('"')
+    return key or None
+
+
+def parse_xml(text: str) -> tuple[list[dict], int]:
+    """XML 응답 → (item 목록, totalCount). 오류 응답이면 ApiError"""
+    try:
+        root = ET.fromstring(text)
+    except ET.ParseError as e:
+        raise ApiError(f"XML 해석 실패: {text[:200]}") from e
+
+    # 인증키 오류 등은 이 형식으로 옴
+    reason = root.findtext(".//returnReasonCode")
+    if reason and reason != "00":
+        raise ApiError(f"API 오류 {reason}: {root.findtext('.//returnAuthMsg') or root.findtext('.//errMsg')}")
+
+    code = root.findtext(".//resultCode")
+    if code is not None and code not in ("00", "0"):
+        raise ApiError(f"API 오류 {code}: {root.findtext('.//resultMsg')}")
+
+    total = int(root.findtext(".//totalCount") or 0)
+    items = []
+    for item in root.iter("item"):
+        items.append({f: (item.findtext(f) or "").strip() for f in API_FIELDS})
+    return items, total
+
+
+def fetch_page(key: str, page: int) -> tuple[list[dict], int]:
+    """한 페이지 호출. 네트워크 오류는 MAX_RETRY 만큼 재시도"""
+    params = {
+        "serviceKey": key,     # 반드시 '디코딩' 키를 넣을 것
+        "pageNo": page,
+        "numOfRows": NUM_OF_ROWS,
+        "siDoCd": SIDO_CD,
+    }
+    last_err = None
+    for attempt in range(1, MAX_RETRY + 1):
+        try:
+            res = requests.get(API_URL, params=params, timeout=TIMEOUT)
+            res.raise_for_status()
+            return parse_xml(res.text)
+        except (requests.RequestException, ApiError) as e:
+            last_err = e
+            print(f"  {page}페이지 {attempt}회 실패: {e}")
+            time.sleep(2 * attempt)
+    raise ApiError(f"{page}페이지 호출 최종 실패: {last_err}")
+
+
+def collect_all(key: str) -> pd.DataFrame:
+    """서울 전체 페이지 수집"""
+    collected_at = datetime.now(KST).isoformat(timespec="seconds")
+    rows, page, total = [], 1, None
+
+    while True:
+        items, total_count = fetch_page(key, page)
+        if total is None:
+            total = total_count
+            print(f"totalCount = {total}")
+        if not items:
+            break
+        for it in items:
+            it["수집일시_KST"] = collected_at
+            it["API_페이지"] = page
+        rows.extend(items)
+        print(f"  {page}페이지: {len(items)}건 (누적 {len(rows)})")
+        if len(rows) >= total:
+            break
+        page += 1
+        time.sleep(0.3)
+
+    if total and len(rows) != total:
+        print(f"[주의] 받은 건수 {len(rows)} ≠ totalCount {total}")
+    return pd.DataFrame(rows, dtype=str)
+
+
+# ------------------------------------------------------------------
+# 3. 정리 (엑셀 없이 pandas 에서만 처리)
+# ------------------------------------------------------------------
+def clean(df: pd.DataFrame) -> pd.DataFrame:
+    df = df.copy()
+    for c in API_FIELDS:
+        df[c] = df[c].astype(str).str.strip()
+
+    # 팀 결정: 기관명 앞 '+' 제거 (엑셀 수식 오인 방지). README 에 기록할 것
+    df["adminNm"] = df["adminNm"].str.lstrip("+").str.strip()
+
+    df["자치구_변환"] = df["siGunGuCd"].map(GU_MAP)
+    df["서비스유형_분류"] = df["adminPttnCd"].map(SERVICE_MAP).fillna("기타")
+    df["결합대상"] = df["서비스유형_분류"].ne("기타").map({True: "Y", False: "N"})
+    return df
+
+
+def validate(df: pd.DataFrame) -> dict:
+    """검증표(01_건수검증표)와 같은 항목 계산"""
+    result = {
+        "전체 행": len(df),
+        "고유 기관기호": df["longTermAdminSym"].nunique(),
+        "조합 중복": int(df.duplicated(["longTermAdminSym", "adminPttnCd"]).sum()),
+        "필수항목 빈칸": int((df[["longTermAdminSym", "adminPttnCd", "siDoCd", "siGunGuCd"]] == "").any(axis=1).sum()),
+        "매핑 실패": int(df["자치구_변환"].isna().sum()),
+        "자치구 수": df["자치구_변환"].nunique(),
+        "방문요양": int((df["서비스유형_분류"] == "방문요양").sum()),
+        "방문간호": int((df["서비스유형_분류"] == "방문간호").sum()),
+    }
+    print("\n=== 검증 결과 (이번 수집 vs 11/19) ===")
+    for k, v in result.items():
+        base = BASELINE_1119.get(k)
+        diff = "" if base is None else f"  (11/19: {base}, 차이 {v - base:+d})"
+        print(f"{k:10s}: {v}{diff}")
+
+    unmapped = sorted(df.loc[df["자치구_변환"].isna(), "siGunGuCd"].unique())
+    if unmapped:
+        print(f"[주의] 대응표에 없는 시군구코드: {unmapped}")
+    return result
+
+
+# ------------------------------------------------------------------
+# 4. 실행
+# ------------------------------------------------------------------
+def load_sample() -> pd.DataFrame:
+    if not SAMPLE_PATH.exists():
+        sys.exit(f"샘플 파일이 없습니다: {SAMPLE_PATH}")
+    print(f"샘플 데이터 사용: {SAMPLE_PATH}")
+    return pd.read_csv(SAMPLE_PATH, dtype=str, keep_default_na=False)
+
+
+def main():
+    RAW_DIR.mkdir(parents=True, exist_ok=True)
+    PROCESSED_DIR.mkdir(parents=True, exist_ok=True)
+
+    key = get_service_key()
+    if not key:
+        print("[안내] SERVICE_KEY 가 없어 샘플 데이터로 진행합니다.")
+        raw = load_sample()
+    else:
+        try:
+            raw = collect_all(key)
+            today = datetime.now(KST).strftime("%Y%m%d")
+            raw_path = RAW_DIR / f"api_{today}.csv"
+            raw.to_csv(raw_path, index=False, encoding="utf-8-sig")
+            print(f"원본 저장: {raw_path}")
+        except ApiError as e:
+            print(f"[안내] API 호출 실패 → 샘플 데이터로 진행합니다. ({e})")
+            raw = load_sample()
+
+    df = clean(raw)
+    validate(df)
+
+    out = PROCESSED_DIR / "api_clean.csv"
+    df.to_csv(out, index=False, encoding="utf-8-sig")
+    print(f"\n정리본 저장: {out}")
+
+
+if __name__ == "__main__":
+    main()
