@@ -22,6 +22,7 @@ KOSIS 통계(2025)  →   자치구별로 합치고        →   FastAPI 서버�
 | ② 지표 계산 | `app/indicators.py` | (서버가 요청받을 때마다 계산) |
 | ③ 조회 서버 | `app/main.py` | `http://127.0.0.1:8000` |
 | ③ 화면 연결 | `api_client.py` | Streamlit에서 부르는 함수 |
+| (분석) 기관 수 차이 확인 | `analysis/gap_check.py` | `data/processed/gap_*.csv`, `docs/gap_case.md` |
 
 폴더와 파일 하나하나에 대한 설명은 **[docs/폴더_파일_안내.md](docs/폴더_파일_안내.md)** 에 따로 정리했습니다.
 
@@ -200,7 +201,23 @@ else:
 
 ---
 
-## 7. 자주 나는 오류
+## 7. 분석: 자치구별 기관 수 차이 확인
+
+2025년 KOSIS와 2026년 API의 기관 수 차이가 큰 구(영등포구 −22곳, 동작구 −12곳)를 기관 단위로 확인합니다.
+
+```bash
+python analysis/gap_check.py                # 기본: 영등포구, 동작구
+python analysis/gap_check.py 강서구 성북구   # 다른 구 지정
+```
+
+- 공단 파일(2026-06)과 API(2026-11)의 기관 목록을 비교해, 그 사이 **목록에서 빠진 기관**과 **새로 생긴 기관**을 찾습니다.
+- 결과: `data/processed/gap_summary.csv`(25개 구 세 시점 기관 수), `data/processed/gap_detail.csv`(지정한 구의 기관 목록)
+- 확인 결과와 발표용 정리: **[docs/gap_case.md](docs/gap_case.md)**
+- 목록에서 빠진 **이유**(폐업, 지정 취소 등)는 이 자료로 알 수 없어서, 사례로 쓸 기관은 직접 확인해야 합니다.
+
+---
+
+## 8. 자주 나는 오류
 
 | 증상 | 원인 | 해결 |
 |---|---|---|
@@ -213,7 +230,7 @@ else:
 
 ---
 
-## 8. 데이터 출처
+## 9. 데이터 출처
 - KOSIS 시군구별 등급별·자격별 판정 현황(65세 이상): https://kosis.kr/statHtml/statHtml.do?orgId=350&tblId=DT_35006_N009
 - KOSIS 시군구별 급여종류별 장기요양기관 현황: https://kosis.kr/statHtml/statHtml.do?orgId=350&tblId=DT_35006_N021
 - 국민건강보험공단 장기요양기관 검색 서비스(Open API): https://www.data.go.kr/data/15059029/openapi.do
