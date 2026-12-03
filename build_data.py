@@ -4,7 +4,7 @@ KOSIS 원본 → 결합 CSV 생성, 샘플 데이터 생성, 검증표와 대조
 실행:  python build_data.py
 결과:  data/processed/kosis_2025.csv   (25개 구 인정자·방문요양·방문간호 기관 수)
        data/sample/kosis_2025.csv      (위와 동일, 샘플 실행용)
-       data/sample/api_sample.csv      (API 정리본 중 2개 구만)
+       data/sample/api_sample.csv      (API 정리본 25개 구 전체 복사본)
        화면에 검증 결과 출력 (하나라도 실패하면 종료 코드 1)
 """
 
@@ -17,7 +17,6 @@ from app.pipeline import (API_CLEAN_FILE, API_SAMPLE_FILE, KOSIS_FILE, PROCESSED
                           REFERENCE_DIR, SAMPLE_DIR, Dataset, api_counts, build_kosis,
                           find_files, load_api)
 
-SAMPLE_GU = ["영등포구", "동작구"]   # 발표 사례로 쓸 차이 큰 구
 CHECK_XLSX_NAME = "L팀_케어인사이트_1127_건수검증표.xlsx"
 CSV_OPTIONS = {"index": False, "encoding": "utf-8", "lineterminator": "\r\n"}
 
@@ -38,7 +37,8 @@ def main() -> None:
 
     # 2. API 정리본, 샘플
     api = load_api(PROCESSED_DIR / API_CLEAN_FILE)
-    sample = api[api["자치구_변환"].isin(SAMPLE_GU)]
+    # 자료가 작아(약 750KB) 샘플도 25개 구 전체를 그대로 둠
+    sample = api
     sample.to_csv(SAMPLE_DIR / API_SAMPLE_FILE, **CSV_OPTIONS)
 
     ds = Dataset(kosis=kosis, api=api, api_collected_at=api["수집일시_KST"].iloc[0])
@@ -92,7 +92,7 @@ def main() -> None:
     for name, ok, detail in results:
         print(f"[{'통과' if ok else '실패'}] {name}" + (f"  ({detail})" if detail else ""))
     print(f"\n저장: data/processed/{KOSIS_FILE}, data/sample/{KOSIS_FILE}, "
-          f"data/sample/{API_SAMPLE_FILE} ({len(sample)}행, {', '.join(SAMPLE_GU)})")
+          f"data/sample/{API_SAMPLE_FILE} ({len(sample)}행, 25개 구 전체)")
 
     if not all(ok for _, ok, _ in results):
         sys.exit(1)

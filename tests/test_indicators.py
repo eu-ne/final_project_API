@@ -92,7 +92,7 @@ def test_fallback_to_sample(monkeypatch, tmp_path):
     monkeypatch.setattr(pipeline, "RAW_DIR", tmp_path)
     d = load_dataset()
     assert "sample" in d.sources["kosis"] and "sample" in d.sources["api"]
-    assert set(d.api["자치구_변환"]) <= {"영등포구", "동작구"}
+    assert d.api["자치구_변환"].nunique() == 25     # 샘플도 25개 구 전체
 
 
 # ---------------- FastAPI (설치된 경우에만) ----------------
