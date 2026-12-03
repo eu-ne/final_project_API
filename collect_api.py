@@ -2,13 +2,17 @@
 국민건강보험공단 장기요양기관 검색 API 수집 스크립트 (케어인사이트 L팀)
 
 실행:  python collect_api.py
+       python collect_api.py --fallback data/raw/api/API_20261130.csv   (실패 시 쓸 CSV 지정)
 결과:  data/raw/api/API_YYYYMMDD.csv    (API 응답 그대로 + 수집정보)
        data/processed/API_clean.csv     (자치구 변환, 서비스 분류 추가)
        화면에 검증 결과 출력 (11/19 수집본 수치와 비교)
 
-인증키가 없거나 호출이 실패하면 data/sample/api_sample.csv 를 대신 사용합니다.
+인증키가 없거나 호출이 실패하면 수집을 건너뛰고 아래 순서로 대체합니다.
+  1) --fallback 으로 지정한 CSV  2) 기존 정리본 그대로 유지
+  3) data/raw/api 의 가장 최근 원본  4) data/sample/api_sample.csv
 """
 
+import argparse
 import os
 import sys
 import time
@@ -71,7 +75,6 @@ CLEAN_COLUMNS = RAW_COLUMNS + ["자치구_변환", "서비스유형_분류", "�
 # 기존 CSV 저장 형식: UTF-8(BOM 없음), 줄바꿈 CRLF
 CSV_OPTIONS = {"index": False, "encoding": "utf-8", "lineterminator": "\r\n"}
 
-# 비교할 기존 정리 CSV (있으면 열 구성 대조)
 # 11/19 수집본 기준값 (비교용)
 BASELINE_1119 = {
     "전체 행": 6090, "고유 기관기호": 3881, "조합 중복": 0,
@@ -258,29 +261,87 @@ def save_raw_snapshot(raw: pd.DataFrame, collected_date: str) -> Path:
             suffix += 1
 
 
-def main():
+def latest_raw_snapshot() -> Path | None:
+    """data/raw/api 의 가장 최근 수집 원본 (API_날짜.csv, API_날짜_2.csv ... 중 마지막)"""
+    files = sorted(RAW_DIR.glob("API_*.csv"))
+    return files[-1] if files else None
+
+
+def build_clean_from(raw_path: Path, out: Path) -> None:
+    """저장해 둔 원본 CSV로 정리본을 다시 만듦"""
+    raw = pd.read_csv(raw_path, dtype=str, keep_default_na=False)
+    df = clean(raw)
+    validate(df)
+    check_format(df)
+    df.to_csv(out, **CSV_OPTIONS)
+    print(f"\n정리본 저장: {out} ({len(df)}행, 원본: {raw_path})")
+
+
+def use_fallback(out: Path, fallback: Path | None) -> None:
+    """수집하지 못했을 때 쓸 자료를 고름
+
+    1. --fallback 으로 지정한 CSV가 있으면 그 파일로 정리본을 다시 만듦
+    2. 지정하지 않았고 기존 정리본이 있으면 그대로 둠 (아무것도 바꾸지 않음)
+    3. 정리본이 없으면 data/raw/api 의 가장 최근 원본으로 만듦
+    4. 원본도 없으면 data/sample 샘플로 만듦
+    """
+    if fallback is not None:
+        if not fallback.exists():
+            sys.exit(f"지정한 파일이 없습니다: {fallback}")
+        print(f"지정한 파일로 진행합니다: {fallback}")
+        build_clean_from(fallback, out)
+        return
+    if out.exists():
+        rows = len(pd.read_csv(out, dtype=str, keep_default_na=False))
+        print(f"기존 정리본을 그대로 사용합니다: {out} ({rows}행). 파일은 바꾸지 않았습니다.")
+        return
+    latest = latest_raw_snapshot()
+    if latest is not None:
+        print(f"기존 정리본이 없어 가장 최근 원본으로 만듭니다: {latest}")
+        build_clean_from(latest, out)
+        return
+    print(f"원본도 없어 샘플로 만듭니다: {SAMPLE_PATH}")
+    df = clean(load_sample())
+    df.to_csv(out, **CSV_OPTIONS)
+    print(f"정리본 저장(샘플): {out} ({len(df)}행)")
+
+
+def parse_args(argv: list[str]) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="장기요양기관 API 수집")
+    parser.add_argument(
+        "--fallback", type=Path, default=None,
+        help="수집에 실패하면 쓸 CSV 경로 (예: data/raw/api/API_20261130.csv)",
+    )
+    return parser.parse_args(argv)
+
+
+def main(argv: list[str] | None = None):
+    args = parse_args(sys.argv[1:] if argv is None else argv)
     RAW_DIR.mkdir(parents=True, exist_ok=True)
     PROCESSED_DIR.mkdir(parents=True, exist_ok=True)
+    out = PROCESSED_DIR / "API_clean.csv"
 
+    # 인증키가 없거나 수집에 실패하면 기존 자료를 덮어쓰지 않음
     key = get_service_key()
     if not key:
-        print("[안내] SERVICE_KEY 가 없어 샘플 데이터로 진행합니다.")
-        raw = load_sample()
-    else:
-        try:
-            raw = collect_all(key)
-            today = datetime.now(KST).strftime("%Y%m%d")
-            raw_path = save_raw_snapshot(raw, today)
-            print(f"원본 저장: {raw_path}")
-        except ApiError as e:
-            print(f"[안내] API 호출 실패 → 샘플 데이터로 진행합니다. ({e})")
-            raw = load_sample()
+        print("[안내] SERVICE_KEY 가 없어 API 수집을 건너뜁니다.")
+        use_fallback(out, args.fallback)
+        return
+    try:
+        raw = collect_all(key)
+    except ApiError as e:
+        print(f"[안내] API 호출에 실패해 수집을 건너뜁니다. ({e})")
+        use_fallback(out, args.fallback)
+        return
+
+    today = datetime.now(KST).strftime("%Y%m%d")
+    raw_path = save_raw_snapshot(raw, today)
+    print(f"원본 저장: {raw_path}")
 
     df = clean(raw)
     validate(df)
     check_format(df)
 
-    out = PROCESSED_DIR / "API_clean.csv"
     df.to_csv(out, **CSV_OPTIONS)
     print(f"\n정리본 저장: {out}")
 
