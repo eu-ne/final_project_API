@@ -24,9 +24,22 @@ KOSIS 통계(2025)  →   자치구별로 합치고        →   FastAPI 서버�
 | ② 지표 계산 | `app/indicators.py` | (서버가 요청받을 때마다 계산) |
 | ③ 조회 서버 | `app/main.py` | `http://127.0.0.1:8000` |
 | ③ 화면 연결 | `api_client.py` | Streamlit에서 부르는 함수 |
-| (분석) 기관 수 차이 확인 | `analysis/gap_check.py` | `data/processed/gap_*.csv`, `docs/gap_case.md` |
+| ③ 조회 화면 | `streamlit_app.py` | `http://localhost:8501` |
+| (분석) 기관 수 차이 확인 | `analysis/gap_check.py` | `data/processed/gap_*.csv`, `docs/2_case/gap_case.md` |
 
 폴더와 파일 하나하나에 대한 설명은 **[docs/폴더_파일_안내.md](docs/폴더_파일_안내.md)** 에 따로 정리했습니다.
+
+### 제출·발표 관련 문서
+
+| 문서 | 내용 |
+|---|---|
+| [docs/1_submission/requirements_final.md](docs/1_submission/requirements_final.md) | 요건정의서 최종본 (피드백·변경 기준 반영, 변경 내역 포함) |
+| [docs/1_submission/validation_table_final.xlsx](docs/1_submission/validation_table_final.xlsx) | 건수 검증표 최종본 (바뀐 내용은 `08_최종변경` 시트) |
+| [docs/1_submission/submission_check.md](docs/1_submission/submission_check.md) | 최종 제출 점검표와 실행 확인 순서 |
+| [docs/2_case/gap_case.md](docs/2_case/gap_case.md) | 영등포구·동작구 기관 수 차이 확인 (피드백 2번) |
+| [docs/3_presentation/ppt_part.md](docs/3_presentation/ppt_part.md) | 발표 PPT 재료 (팀 공용, 파트별 슬라이드 문구와 실행 캡처) |
+| [prompts.md](prompts.md) | AI 프롬프트 기록 (팀원별) |
+| [(중요)작업전_필수_확인.md](%28중요%29작업전_필수_확인.md) | 팀 작업 규칙 (브랜치, PR, 금지 사항) |
 
 ---
 
@@ -241,7 +254,7 @@ python analysis/gap_check.py 강서구 성북구   # 다른 구 지정
 
 - 공단 파일(2026-06)과 API(2026-11)의 기관 목록을 비교해, 그 사이 **목록에서 빠진 기관**과 **새로 생긴 기관**을 찾습니다.
 - 결과: `data/processed/gap_summary.csv`(25개 구 세 시점 기관 수), `data/processed/gap_detail.csv`(지정한 구의 기관 목록)
-- 확인 결과와 발표용 정리: **[docs/gap_case.md](docs/gap_case.md)**
+- 확인 결과와 발표용 정리: **[docs/2_case/gap_case.md](docs/2_case/gap_case.md)**
 - 목록에서 빠진 **이유**(폐업, 지정 취소 등)는 이 자료로 알 수 없어서, 사례로 쓸 기관은 직접 확인해야 합니다.
 
 ---
