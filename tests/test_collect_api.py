@@ -92,3 +92,70 @@ def test_no_clean_file_uses_latest_raw_snapshot(monkeypatch, tmp_path):
     collect_api.main([])
 
     assert len(pd.read_csv(out, dtype=str)) == 5   # 가장 최근(11/30) 원본 사용
+
+
+# ------------------------------------------------------------------
+# 12/05 추가: .env 읽기, 인증키 가리기, 0건·일부 수집 시 덮어쓰기 방지
+# ------------------------------------------------------------------
+import pytest
+
+
+@pytest.mark.parametrize("content", [
+    "SERVICE_KEY=abc123\n",
+    "﻿SERVICE_KEY=abc123\n",                 # 윈도우 메모장 BOM
+    "SERVICE_KEY = abc123\n",                    # = 앞뒤 띄어쓰기
+    '# 설명 줄\n\nSERVICE_KEY="abc123"\n',        # 주석, 빈 줄, 따옴표
+])
+def test_service_key_read_from_env_file(monkeypatch, tmp_path, content):
+    monkeypatch.delenv("SERVICE_KEY", raising=False)
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / ".env").write_text(content, encoding="utf-8")
+    assert collect_api.get_service_key() == "abc123"
+
+
+def test_empty_key_in_env_example_means_no_key(monkeypatch, tmp_path):
+    monkeypatch.delenv("SERVICE_KEY", raising=False)
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / ".env").write_text("SERVICE_KEY=\n", encoding="utf-8")
+    assert collect_api.get_service_key() is None
+
+
+def test_error_message_hides_service_key():
+    key = "ab+c/d=="
+    msg = f"url?serviceKey={key} / encoded serviceKey=ab%2Bc%2Fd%3D%3D"
+    hidden = collect_api.hide_key(msg, key)
+    assert "ab+c" not in hidden and "ab%2Bc" not in hidden
+    assert hidden.count("***") == 2
+
+
+def test_fetch_failure_message_does_not_show_key(monkeypatch, capsys):
+    import requests
+
+    def fail(url, params, timeout):
+        raise requests.ConnectionError(f"failed url?serviceKey={params['serviceKey']}")
+
+    monkeypatch.setattr(collect_api.requests, "get", fail)
+    monkeypatch.setattr(collect_api.time, "sleep", lambda s: None)
+    with pytest.raises(collect_api.ApiError) as err:
+        collect_api.fetch_page("SECRETKEY", 1)
+    assert "SECRETKEY" not in str(err.value)
+    assert "SECRETKEY" not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("pages", [
+    [([], 0)],                                   # 0건 응답
+    [([{"x": "1"}], 3), ([], 3)],                # 3건 중 1건만 받음
+])
+def test_empty_or_partial_collection_keeps_existing_clean_file(monkeypatch, tmp_path, pages):
+    out = _setup_dirs(monkeypatch, tmp_path)
+    out.parent.mkdir()
+    out.write_text("기존 정리본\n", encoding="utf-8")
+    monkeypatch.setattr(collect_api, "get_service_key", lambda: "KEY")
+    monkeypatch.setattr(collect_api.time, "sleep", lambda s: None)
+    responses = iter(pages)
+    monkeypatch.setattr(collect_api, "fetch_page", lambda key, page: next(responses))
+
+    collect_api.main([])
+
+    assert out.read_text(encoding="utf-8") == "기존 정리본\n"
+    assert not list((tmp_path / "raw").glob("API_*.csv"))   # 원본도 저장하지 않음

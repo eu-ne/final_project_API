@@ -19,6 +19,7 @@ import time
 import xml.etree.ElementTree as ET
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
+from urllib.parse import quote, quote_plus
 
 import pandas as pd
 import requests
@@ -90,13 +91,33 @@ class ApiError(Exception):
 # 2. API 호출
 # ------------------------------------------------------------------
 def get_service_key() -> str | None:
-    """Codespaces secrets 또는 .env 에서 인증키를 읽음"""
-    key = os.getenv("SERVICE_KEY")
-    if not key and Path(".env").exists():
-        for line in Path(".env").read_text(encoding="utf-8").splitlines():
-            if line.startswith("SERVICE_KEY="):
-                key = line.split("=", 1)[1].strip().strip('"')
+    """Codespaces secrets 또는 .env 에서 인증키를 읽음
+
+    - utf-8-sig: 윈도우 메모장이 파일 맨 앞에 붙이는 BOM 문자를 무시
+    - 'SERVICE_KEY = 키'처럼 = 앞뒤에 띄어쓰기가 있어도 읽음
+    - 주석(#)과 빈 줄은 건너뜀, 따옴표로 감싼 키도 읽음
+    """
+    key = (os.getenv("SERVICE_KEY") or "").strip()
+    env_path = Path(".env")
+    if not key and env_path.exists():
+        for line in env_path.read_text(encoding="utf-8-sig").splitlines():
+            line = line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            name, value = line.split("=", 1)
+            if name.strip() == "SERVICE_KEY":
+                key = value.strip().strip('"').strip("'")
     return key or None
+
+
+def hide_key(message: object, key: str | None) -> str:
+    """오류 메시지에 들어간 인증키를 '***'로 가림 (화면·캡처로 키가 새는 것 방지)"""
+    text = str(message)
+    if key:
+        text = text.replace(key, "***")
+        text = text.replace(quote(key, safe=""), "***")   # 주소에 들어갈 때 바뀐 모양
+        text = text.replace(quote_plus(key), "***")
+    return text
 
 
 def parse_xml(text: str) -> tuple[list[dict], int]:
@@ -137,8 +158,8 @@ def fetch_page(key: str, page: int) -> tuple[list[dict], int]:
             res.raise_for_status()
             return parse_xml(res.text)
         except (requests.RequestException, ApiError) as e:
-            last_err = e
-            print(f"  {page}페이지 {attempt}회 실패: {e}")
+            last_err = hide_key(e, key)
+            print(f"  {page}페이지 {attempt}회 실패: {last_err}")
             time.sleep(2 * attempt)
     raise ApiError(f"{page}페이지 호출 최종 실패: {last_err}")
 
@@ -165,8 +186,11 @@ def collect_all(key: str) -> pd.DataFrame:
         page += 1
         time.sleep(0.3)
 
-    if total and len(rows) != total:
-        print(f"[주의] 받은 건수 {len(rows)} ≠ totalCount {total}")
+    # 0건이거나 일부만 받았으면 실패로 보고, 기존 정리본을 덮어쓰지 않음
+    if not rows:
+        raise ApiError("받은 자료가 0건입니다. 기존 자료를 유지합니다.")
+    if len(rows) != total:
+        raise ApiError(f"받은 건수 {len(rows)} ≠ totalCount {total}. 일부만 받아 저장하지 않습니다.")
     return pd.DataFrame(rows, columns=RAW_COLUMNS, dtype=str)
 
 

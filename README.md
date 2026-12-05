@@ -66,8 +66,18 @@ pip install -r requirements.txt
 | 2 | `python -m pytest -v` | 계산과 예외 처리가 맞게 동작하는지 자동 확인 | `failed` 0개 |
 | 3 | `uvicorn app.main:app --reload` | 조회 서버 켜기 | `Application startup complete` |
 | 4 | 브라우저에서 `http://127.0.0.1:8000/docs` | 서버 기능을 직접 눌러보기 | 주소 목록 화면이 열림 |
+| 5 | **새 터미널**에서 `streamlit run streamlit_app.py` | 조회 화면 켜기 | 브라우저에 화면이 열리고 왼쪽에 "FastAPI 서버 연결됨" |
 
-서버를 끄려면 터미널에서 `Ctrl + C`를 누릅니다.
+- 서버를 끄려면 터미널에서 `Ctrl + C`를 누릅니다.
+- 5번의 새 터미널에서도 가상환경을 먼저 켜야 합니다.
+- 서버(3번)를 켜지 않고 화면만 켜도 됩니다. 이때는 왼쪽에 "저장된 CSV로 직접 계산" 안내가 나오고 결과는 같습니다.
+
+### 2-4. 인증키가 있을 때와 없을 때
+
+| 상황 | 할 일 | 결과 |
+|---|---|---|
+| **인증키 없음 (기본)** | 위 2-3 순서 그대로 실행 | 저장소에 들어 있는 11/30 수집 자료로 실행됩니다. `python collect_api.py`를 실행해도 기존 자료를 덮어쓰지 않습니다. |
+| **인증키 있음** | `.env.example`을 복사해 `.env`를 만들고 키 입력 → `python collect_api.py` → 2-3 순서 실행 | API에서 최신 기관 목록을 다시 받아 `data/processed/API_clean.csv`를 새로 만듭니다. 자세한 내용은 6장 |
 
 > **인증키가 없어도 됩니다.** 필요한 자료가 이미 저장소에 들어 있고, 파일을 못 찾으면 `data/sample`의 샘플 자료로 자동 대체합니다.
 
@@ -191,14 +201,20 @@ else:
 평소에는 필요 없습니다. 최신 기관 목록을 다시 받고 싶을 때만 합니다.
 
 1. [공공데이터포털](https://www.data.go.kr/data/15059029/openapi.do)에서 활용신청 후 **일반 인증키(Decoding)** 를 확인합니다.
-2. 저장소 맨 위 폴더에 `.env` 파일을 만들고 한 줄을 적습니다.
+2. 저장소에 있는 `.env.example`을 복사해 `.env`를 만들고, `SERVICE_KEY=` 뒤에 키를 붙여 넣습니다.
+   ```
+   cp .env.example .env            # Mac·Codespaces
+   copy .env.example .env          # Windows
+   ```
    ```
    SERVICE_KEY=디코딩키
    ```
-   `.env`는 GitHub에 올라가지 않도록 `.gitignore`에 등록되어 있습니다.
+   `.env`는 GitHub에 올라가지 않도록 `.gitignore`에 등록되어 있습니다. `.env.example`에는 키를 적지 마세요.
 3. `python collect_api.py`를 실행합니다.
    - 원본은 `data/raw/api/API_날짜.csv`로 저장됩니다. 같은 날짜 파일이 있으면 덮어쓰지 않고 `_2`, `_3`을 붙입니다.
    - 기관명 앞의 `+`는 엑셀이 수식으로 읽는 문제를 막기 위해 정리 단계에서 지웁니다.
+   - 받은 건수가 0건이거나 전체 건수(totalCount)보다 적으면 실패로 보고 저장하지 않습니다.
+   - 오류 메시지에 인증키가 나오지 않도록 `***`로 가립니다.
    - 인증키가 없거나 호출에 실패하면 수집을 건너뛰고 아래 순서로 대체합니다.
 
 | 순서 | 대체 자료 | 언제 |
