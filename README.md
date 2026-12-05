@@ -191,11 +191,15 @@ else:
 평소에는 필요 없습니다. 최신 기관 목록을 다시 받고 싶을 때만 합니다.
 
 1. [공공데이터포털](https://www.data.go.kr/data/15059029/openapi.do)에서 활용신청 후 **일반 인증키(Decoding)** 를 확인합니다.
-2. 저장소 맨 위 폴더에 `.env` 파일을 만들고 한 줄을 적습니다.
+2. 저장소에 있는 `.env.example`을 복사해 `.env`를 만들고, `SERVICE_KEY=` 뒤에 키를 붙여 넣습니다.
+   ```
+   cp .env.example .env            # Mac·Codespaces
+   copy .env.example .env          # Windows
+   ```
    ```
    SERVICE_KEY=디코딩키
    ```
-   `.env`는 GitHub에 올라가지 않도록 `.gitignore`에 등록되어 있습니다.
+   `.env`는 GitHub에 올라가지 않도록 `.gitignore`에 등록되어 있습니다. `.env.example`에는 키를 적지 마세요.
 3. `python collect_api.py`를 실행합니다.
    - 원본은 `data/raw/api/API_날짜.csv`로 저장됩니다. 같은 날짜 파일이 있으면 덮어쓰지 않고 `_2`, `_3`을 붙입니다.
    - 기관명 앞의 `+`는 엑셀이 수식으로 읽는 문제를 막기 위해 정리 단계에서 지웁니다.
