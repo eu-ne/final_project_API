@@ -34,7 +34,7 @@ def test_ranking_sorted_25(ds):
     rows = ind.get_ranking(ds, "방문요양")["결과"]
     assert len(rows) == 25
     values = [r["천명당_기관수"] for r in rows]
-    assert values == sorted(values, reverse=True)
+    assert values == sorted(values, reverse=False)
     assert rows[0]["순위"] == 1
 
 

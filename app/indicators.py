@@ -77,14 +77,14 @@ def seoul_level(ds: Dataset, service: str) -> dict:
 
 
 def ranking_table(ds: Dataset, service: str) -> pd.DataFrame:
-    """25개 구 지표 표 (천명당 기관 수 내림차순, 계산 불가는 맨 뒤)"""
+    """25개 구 지표 표 (천명당 기관 수 오름차순, 계산 불가는 맨 뒤)"""
     k = ds.kosis[["자치구", "시군구코드", "인정자", f"{service}_기관수"]].copy()
     k = k.rename(columns={f"{service}_기관수": "기관수"})
     k["천명당_기관수"] = [per_1000(c, p) for c, p in zip(k["기관수"], k["인정자"])]
     seoul = seoul_level(ds, service)["천명당_기관수"]
     k["서울대비_차이"] = k["천명당_기관수"].map(lambda v: None if v is None else v - seoul)
-    k["순위"] = k["천명당_기관수"].rank(ascending=False, method="min")
-    k = k.sort_values(["천명당_기관수", "자치구"], ascending=[False, True], na_position="last")
+    k["순위"] = k["천명당_기관수"].rank(ascending=True, method="min")
+    k = k.sort_values(["천명당_기관수", "자치구"], ascending=[True, True], na_position="last")
 
     api = api_counts(ds.api)
     api = api[api["서비스"] == service][["자치구", "API_기록수"]]
