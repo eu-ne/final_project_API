@@ -18,6 +18,7 @@ import streamlit as st
 import api_client as api
 from app import indicators as ind
 from app.pipeline import SEOUL_GU, SERVICES, load_dataset
+from app.map_visualization import create_supply_map
 
 st.set_page_config(page_title="케어인사이트", page_icon="🏠", layout="wide")
 
@@ -113,7 +114,7 @@ if show(ind_res):
               else f"{r['서울대비_차이']:+.2f} (서울 {seoul['천명당_기관수']})")
     c4.metric("기관 수 (2026 API)", fmt(r["API_2026_기록수"], "개"), delta=f"{change:+d} (2025 대비)")
     if r["천명당_기관수"] is not None:
-        st.caption(f"서울 25개 구 중 {r['순위']}위 (1,000명당 기관 수가 많은 순, 좋고 나쁨이 아니라 공급 수준 순) · "
+        st.caption(f"서울 25개 구 중 공급 부족 순위 {r['순위']}위 (1,000명당 기관 수가 적은 순) · "
                    f"계산: {r['기관수']} ÷ {r['인정자']:,} × 1,000 = {r['천명당_기관수']:.2f}")
 
 tab1, tab2, tab3 = st.tabs(["📊 자치구 비교", "🔄 2025 → 2026 기관 수 (API 결합)", "📋 API 기관 목록"])
@@ -124,11 +125,21 @@ tab1, tab2, tab3 = st.tabs(["📊 자치구 비교", "🔄 2025 → 2026 기관 
 with tab1:
     if show(rank_res):
         table = api.to_dataframe(rank_res)
+
+        #공급부족 지역 지도
+        st.subheader("서울시 공급 부족 지역 지도")
+        fig= create_supply_map(table)
+        st.plotly_chart(fig, use_container_width=True)
+        st.caption(
+            "**지도 해석 안내**\n\n"
+            "- 붉은색일수록 상대적으로 공급 수준이 낮은 지역\n\n"
+            "- 공급 수준만으로 사업성을 판단할 수 없음"
+        )
         seoul = rank_res.data["서울시_전체"]
         chart_df = table.dropna(subset=["천명당_기관수"]).assign(구분=lambda d: d["자치구"].map(
             lambda g: "선택 자치구" if g == gu else ("비교 자치구" if g in compare else "기타")))
         bars = alt.Chart(chart_df).mark_bar().encode(
-            x=alt.X("자치구:N", sort="-y", title=None),
+            x=alt.X("자치구:N", sort="y", title=None), #공급지표가 낮은 지역부터 표시
             y=alt.Y("천명당_기관수:Q", title="인정자 1,000명당 기관 수"),
             color=alt.Color("구분:N", legend=alt.Legend(orient="top", title=None),
                             scale=alt.Scale(domain=["선택 자치구", "비교 자치구", "기타"],
@@ -147,7 +158,7 @@ with tab1:
                 st.dataframe(api.to_dataframe(cmp_res).drop(columns=["비고"]).rename(columns=COLS),
                              hide_index=True, use_container_width=True)
 
-        st.markdown("**25개 자치구 전체 (1,000명당 기관 수 순)**")
+        st.markdown("**25개 자치구 공급 부족 순위)**")
         st.dataframe(table[["순위", "자치구", "인정자", "기관수", "천명당_기관수", "서울대비_차이", "비고"]]
                      .rename(columns=COLS), hide_index=True, use_container_width=True)
 
