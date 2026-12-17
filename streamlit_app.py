@@ -127,14 +127,54 @@ with tab1:
         table = api.to_dataframe(rank_res)
 
         #공급부족 지역 지도
-        st.subheader("서울시 공급 부족 지역 지도")
-        fig= create_supply_map(table)
-        st.plotly_chart(fig, use_container_width=True)
-        st.caption(
-            "**지도 해석 안내**\n\n"
-            "- 붉은색일수록 상대적으로 공급 수준이 낮은 지역\n\n"
-            "- 공급 수준만으로 사업성을 판단할 수 없음"
-        )
+        map_col, rank_col=st.columns([3,2])
+        
+        with map_col:
+            st.subheader("서울시 공급 부족 지역 지도")
+            fig=create_supply_map(table, selected_gu=gu) #사이드바 선택값이 지도 생성 함수로 전달
+            st.plotly_chart(fig, use_container_width=True)
+
+        with rank_col:
+            st.subheader("공급 부족 TOP 5")
+            top5=(
+                table.dropna(subset=["천명당_기관수"]) #결측값 제외
+                .sort_values("천명당_기관수") #오름차순 정렬
+                .head(5) 
+            )
+            #top5 가로 막대그래프
+            top_chart=alt.Chart(top5).mark_bar(
+                color="#C55A48",
+                cornerRadiusEnd=4
+            ).encode(
+                x=alt.X(
+                    "천명당_기관수:Q",
+                    title="1000명당 기관 수"
+                ),
+            y=alt.Y(
+                "자치구:N",
+                sort="x",
+                title=None
+            ),
+            tooltip=[
+                "순위",
+                "자치구",
+                "인정자",
+                "기관수",
+                "천명당_기관수"
+            ]
+            ).properties(height=280)
+
+            st.altair_chart(
+                top_chart,
+                use_container_width=True
+            )
+
+            st.dataframe(
+                top5[["순위","자치구","천명당_기관수"]]
+                .rename(columns=COLS), #기존에 정의한 화면용 열이름 적용
+                hide_index=True,
+                use_container_width=True
+            )
         seoul = rank_res.data["서울시_전체"]
         chart_df = table.dropna(subset=["천명당_기관수"]).assign(구분=lambda d: d["자치구"].map(
             lambda g: "선택 자치구" if g == gu else ("비교 자치구" if g in compare else "기타")))
