@@ -131,8 +131,12 @@ with tab1:
         
         with map_col:
             st.subheader("서울시 공급 부족 지역 지도")
-            fig=create_supply_map(table, selected_gu=gu) #사이드바 선택값이 지도 생성 함수로 전달
-            st.plotly_chart(fig, use_container_width=True)
+
+            try:
+                fig=create_supply_map(table, selected_gu=gu) #사이드바 선택값이 지도 생성 함수로 전달
+                st.plotly_chart(fig, use_container_width=True)
+            except (ValueError, FileNotFoundError) as e: #valueError: 지도 생성 중 오류 발생, FileNotFoundError: 지도 파일 없음
+                st.error(f"지도 생성 중 오류가 발생했습니다: {e}")
 
         with rank_col:
             st.subheader("공급 부족 TOP 5")
@@ -175,6 +179,26 @@ with tab1:
                 hide_index=True,
                 use_container_width=True
             )
+
+            st.dataframe(
+                top5[["순위","자치구","천명당_기관수"]]
+                .rename(columns=COLS), #기존에 정의한 화면용 열이름 적용
+                hide_index=True,
+                use_container_width=True
+            )
+
+
+        #지도해석 안내
+        st.caption(
+            "**지도 해석 안내**\n\n"
+            "- 붉은색일수록 상대적으로 공급 수준이 낮은 지역\n"
+            "- 회색은 데이터 부족 또는 공급지표 계산 불가 지역\n"
+            "- 공급 수준만으로 사업성을 판단할 수 없음"
+        )
+
+        st.divider()
+        st.subheader("25개 자치구별 공급 수준 비교")
+
         seoul = rank_res.data["서울시_전체"]
         chart_df = table.dropna(subset=["천명당_기관수"]).assign(구분=lambda d: d["자치구"].map(
             lambda g: "선택 자치구" if g == gu else ("비교 자치구" if g in compare else "기타")))
